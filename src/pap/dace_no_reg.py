@@ -121,7 +121,7 @@ class ProblemEvaluator:
         if improve == 0:
             improve = np.min(
                 [new_performance[index] - current_performance[index] for index in range(len(self.ins_embs))])
-        return improve
+        return -improve
 
     def get_best_config_list(self):
         current_performance = np.max(np.array(self.performance_matrix), axis=0)

@@ -143,17 +143,17 @@ python ceps.py --problem_domain com_influence_max_problem --problem_dim 80 --max
 #### Run GLOBAL to train a PAP
 ```shell
 cd $DACE/src/pap
-python global.py --problem_domain contamination_problem --problem_dim 30 --max_parallel_num 300 --distributed False --time_limit 12 --config_batch_size 200 --smac_max_try 51200
-python global.py --problem_domain compiler_args_selection_problem --problem_dim 80 --max_parallel_num 300 --distributed True --time_limit 12 --config_batch_size 100 --smac_max_try 6400
-python global.py --problem_domain com_influence_max_problem --problem_dim 80 --max_parallel_num 50 --distributed True --time_limit 12 --config_batch_size 75 --smac_max_try 6400
+python global.py --problem_domain contamination_problem --problem_dim 30 --max_parallel_num 400 --distributed False --config_batch_size 20 --smac_max_try 6400
+python global.py --problem_domain compiler_args_selection_problem --problem_dim 80 --max_parallel_num 400 --distributed False --config_batch_size 20 --smac_max_try 6400
+python global.py --problem_domain com_influence_max_problem --problem_dim 80 --max_parallel_num 96 --distributed False --config_batch_size 20 --smac_max_try 6400
 ```
 
 #### Run PARHYDRA to train a PAP
 ```shell
 cd $DACE/src/pap
-python parhydra.py --problem_domain contamination_problem --problem_dim 30 --max_parallel_num 300 --distributed False --time_limit 12 --config_batch_size 200 --smac_max_try 25600
-python parhydra.py --problem_domain compiler_args_selection_problem --problem_dim 80 --max_parallel_num 300 --distributed True --time_limit 12 --config_batch_size 100 --smac_max_try 4800
-python parhydra.py --problem_domain com_influence_max_problem --problem_dim 80 --max_parallel_num 50 --distributed True --time_limit 12 --config_batch_size 20 --smac_max_try 12800
+python parhydra.py --problem_domain contamination_problem --problem_dim 30 --max_parallel_num 300 --distributed False --config_batch_size 20 --smac_max_try 6400
+python parhydra.py --problem_domain compiler_args_selection_problem --problem_dim 80 --max_parallel_num 100 --distributed False --config_batch_size 20 --smac_max_try 6400
+python parhydra.py --problem_domain com_influence_max_problem --problem_dim 80 --max_parallel_num 96 --distributed False --config_batch_size 20 --smac_max_try 6400
 ```
 
 ### Test Performance for the PAPs
@@ -221,3 +221,29 @@ cd $DACE/src/distribution
 python -u start_evaluator.py --pap ceps --max_parallel_num 300 --server_host "172.18.18.18"
 ```
 
+## Configuration selection fix and updated results for GLOBAL and PARHYDRA
+
+During a code review, we found that our implementations of two baseline methods, GLOBAL and PARHYDRA, did not guarantee the selection of the best-performing configurations encountered during the SMAC search. DACE and CEPS already ensured this. We corrected the issue, reran the experiments for GLOBAL and PARHYDRA, and updated the results accordingly.
+
+### Solution quality on unseen test instances
+
+We evaluated the constructed parallel algorithm portfolios (PAPs) on three problem classes, namely complementary influence maximization (CIMP), compiler argument optimization (CAOP), and contamination control (CCP). Each test set contains 50 instances, and each PAP was evaluated 20 times per instance. The table reports the **mean ± standard deviation** of the average normalized solution quality across instances. **Higher is better.**
+
+The table shows the original and current scores side by side for GLOBAL and PARHYDRA, the only methods whose results changed.
+
+| Test set | DACE | CEPS | GLOBAL (Original) | GLOBAL (Current) | PARHYDRA (Original) | PARHYDRA (Current) | BRKGA-PAP | SMARTEST-PAP |
+| :------: | :---: | :---: | :---------------: | :--------------: | :-----------------: | :----------------: | :-------: | :----------: |
+| CIMP 80D | **1.0722 ±0.0971** | 1.0621 ±0.0870 | 0.9162 ±0.0822 | 0.9905 ±0.0721 | 0.9241 ±0.0782 | 1.0380 ±0.0785 | 1.0587 ±0.0885 | — |
+| CIMP 100D | **1.0833 ±0.0663** | 1.0804 ±0.0720† | 0.9311 ±0.0477 | 1.0105 ±0.0251 | 0.9357 ±0.0471 | 1.0542 ±0.0498 | 1.0724 ±0.0578 | — |
+| CAOP 80D | **1.0002 ±0.0017** | 0.9994 ±0.0016 | 0.9903 ±0.0072 | 0.9965 ±0.0208 | 0.9959 ±0.0041 | 0.9987 ±0.0021 | 1.0000 ±0.0014 | 0.9989 ±0.0016 |
+| CAOP 100D | **1.0019 ±0.0026** | 0.9996 ±0.0022 | 0.9848 ±0.0087 | 0.9967 ±0.0075 | 0.9926 ±0.0050 | 0.9987 ±0.0024 | 1.0010 ±0.0021 | 0.9997 ±0.0023 |
+| CCP 30D | **1.0523 ±0.0267** | 1.0395 ±0.0256 | 0.9001 ±0.0219 | 1.0268 ±0.0258 | 0.9249 ±0.0215 | 1.0225 ±0.0243 | 1.0349 ±0.0253 | — |
+| CCP 40D | **1.0777 ±0.0249** | 1.0640 ±0.0229 | 0.8942 ±0.0196 | 1.0535 ±0.0242 | 0.9231 ±0.0206 | 1.0432 ±0.0219 | 1.0479 ±0.0228 | — |
+
+**Bold** marks the highest mean in each row. The dagger (†) marks the only result that did not differ significantly from DACE in the Wilcoxon signed-rank test (α = 0.05). We evaluated SMARTEST-PAP only on CAOP.
+
+Both GLOBAL and PARHYDRA improved on all six test sets. **However, DACE and CEPS still achieved higher mean scores than both baselines on every test set.** Both baselines also generally performed worse than BRKGA-PAP, a portfolio manually constructed using recommended BRKGA configurations. The only exception was GLOBAL on 40-dimensional CCP.
+
+**These updated results support the original conclusions of our paper.**
+
+**Additional update.** Following these experiments, we also corrected how we call SMAC.

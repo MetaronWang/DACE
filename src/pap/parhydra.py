@@ -15,6 +15,7 @@ from ConfigSpace import Categorical, ConfigurationSpace, Float, Integer
 from ConfigSpace import Configuration
 from smac import AlgorithmConfigurationFacade as ACFacade
 from smac import Scenario
+from smac.runhistory.enumerations import StatusType
 
 from src.distribution.distributed_master import DistributedMaster
 from src.pap import BasePAP
@@ -70,7 +71,7 @@ class ProblemEvaluator:
         performance_matrix = copy.deepcopy(self.performance_matrix)
         performance_matrix.append(new_performance)
         current_performance = np.max(np.array(performance_matrix), axis=0)
-        return np.sum(current_performance)
+        return -np.sum(current_performance)
 
     def get_performance_matrix(self, config_list):
         performance_matrix = []
@@ -96,9 +97,8 @@ class PARHYDRA(BasePAP):
         file_format = '[%(asctime)s| %(levelname)s |%(filename)s:%(lineno)d] %(message)s'
         formatter = logging.Formatter(file_format, date_style)
         self.logger = logzero.setup_logger(logfile=str(Path(os.path.dirname(os.path.abspath(__file__)),
-                                                            "../../logs/PARHYDRA_logs/parhydra_run_{}_{}.log".format(
-                                                                domain,
-                                                                train_dim))),
+                                                            "../../logs/PARHYDRA_logs/parhydra_run_{}_{}.log".format(domain,
+                                                                                                                 train_dim))),
                                            formatter=formatter,
                                            name="PARHYDRA Log for {} with dim={}".format(domain, train_dim),
                                            level=logzero.ERROR, fileLoglevel=logzero.INFO, backupCount=100,
@@ -184,7 +184,12 @@ class PARHYDRA(BasePAP):
                 configspace = self.generate_config_space()
                 scenario = Scenario(configspace, n_trials=self.smac_max_try, seed=int(time.time() * 1000) % 10000)
                 smac = ACFacade(scenario, problem_evaluator.evaluate, overwrite=True, logging_level=50)
-                best_config = smac.optimize()
+                smac.optimize()
+                history = smac.runhistory
+                valid_trials = (key for key, value in history.items()
+                                if value.status == StatusType.SUCCESS and np.isfinite(value.cost))
+                best_trial = max(valid_trials, key=lambda key: -history[key].cost)
+                best_config = history.get_config(best_trial.config_id)
                 config = [best_config["{}".format(index)] for index in range(len(self.solver_class.config_range))]
                 config_list.append(config)
                 problem_evaluator.add_config_performance(config=config)
@@ -220,7 +225,7 @@ class PARHYDRA(BasePAP):
             problem_list=self.problem_list, p_num=max(1, self.max_parallel_num // len(self.problem_list)))
 
         experiment_record = []
-        while time.time() - st < time_limit * 3600:
+        for _ in range(1):
             self.update_config_pop()
             experiment_record.append(self.config_list)
             pickle.dump(experiment_record,
@@ -237,6 +242,12 @@ class PARHYDRA(BasePAP):
 
 
 if __name__ == '__main__':
+    # problem_domain = "contamination_problem"
+    # problem_domain = "compiler_args_selection_problem"
+    # problem_domain = "com_influence_max_problem"
+    # problem_dim = 80
+    # problem_dim = 30
+
     # You should create a tmp dir which mount a tmpfs (MEM DISK) and link it to `src/pap/smac3_output`
     # to accelerate the DISK IO, which is caused by the SMAC3 package must use file to storage
     # intermediate file. If you don't use MEM DISK, the io wait will increase quickly and the
@@ -245,7 +256,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--problem_domain', type=str, default="contamination_problem",
                         help='Optimization Problem Domain')
-    parser.add_argument('--solver_num', type=int, default=4, help='Number of Solvers in PAP')
     parser.add_argument('--problem_dim', type=int, default=30, help='Optimization Problem Dimension')
     parser.add_argument('--solver_max_eval', type=int, default=800, help='Max Eval Times for each Member Optimizer')
     parser.add_argument('--config_batch_size', type=int, default=20, help='Batch Size while Search Config Pop')
@@ -256,7 +266,7 @@ if __name__ == '__main__':
     parser.add_argument('--time_limit', type=float, default=7, help='Time limit, unit is hour')
     args = parser.parse_args()
 
-    parhydra = PARHYDRA(solver_class=BRKGASolver, config_batch_size=args.config_batch_size, solver_num=args.solver_num,
+    parhydra = PARHYDRA(solver_class=BRKGASolver, config_batch_size=args.config_batch_size,
                         solver_max_eval=args.solver_max_eval, smac_max_try=args.smac_max_try,
                         domain=args.problem_domain, train_dim=args.problem_dim,
                         max_parallel_num=args.max_parallel_num, distributed=args.distributed, )
